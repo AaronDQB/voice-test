@@ -4,7 +4,7 @@ const HF='https://huggingface.co/diffusionstudio/piper-voices/resolve/main/';
 const player=$('player');
 ort.env.wasm.numThreads=1;
 ort.env.wasm.wasmPaths=new URL('./',location.href).href;
-let phonemizerFiles=null,session=null,config=null,loaded='';
+let phonemizerFiles=null,session=null,config=null,loaded='',speaker=0;
 async function cached(url,label){
   const cache=await caches.open('voices');
   let res=await cache.match(url);
@@ -19,12 +19,14 @@ async function cached(url,label){
   return res.blob();
 }
 async function load(voice){
-  if(loaded===voice)return;
-  config=JSON.parse(await(await cached(HF+voice+'.onnx.json','voice settings')).text());
-  const model=await(await cached(HF+voice+'.onnx','voice model')).arrayBuffer();
+  const[path,sid]=voice.split('#'),base=path.startsWith('https:')?path:HF+path;
+  speaker=+sid||0;
+  if(loaded===path)return;
+  config=JSON.parse(await(await cached(base+'.onnx.json','voice settings')).text());
+  const model=await(await cached(base+'.onnx','voice model')).arrayBuffer();
   await session?.release();
   session=await ort.InferenceSession.create(model,{executionProviders:['wasm']});
-  loaded=voice;
+  loaded=path;
   say('');
 }
 async function phonemes(text){
@@ -54,7 +56,7 @@ async function synthesize(text){
     input_lengths:new ort.Tensor('int64',BigInt64Array.from([BigInt(ids.length)]),[1]),
     scales:new ort.Tensor('float32',Float32Array.from([i.noise_scale,i.length_scale,i.noise_w]),[3])
   };
-  if(config.num_speakers>1)feeds.sid=new ort.Tensor('int64',BigInt64Array.from([0n]),[1]);
+  if(config.num_speakers>1)feeds.sid=new ort.Tensor('int64',BigInt64Array.from([BigInt(speaker)]),[1]);
   return(await session.run(feeds)).output.data;
 }
 
@@ -89,7 +91,7 @@ function clip(c,i){
       if(mine!==epoch)return null;
       await load(voice);
       const l=list(c),x=l[i],endsPara=l[i+1]?.n!==x.n;
-      const pcm=await synthesize(x.s.trim());
+      const pcm=await synthesize(applyFixes(x.s.trim(),voice));
       const stopMark=/[.!?。！？]["'”’)]*\s*$/.test(x.s);
       const url=URL.createObjectURL(wav(pcm,config.audio.sample_rate,(endsPara?.9:stopMark?.35:.15)*gap).blob);
       if(mine!==epoch){URL.revokeObjectURL(url);return null}
@@ -113,15 +115,25 @@ function render(){
     if(x.n!==n){n=x.n;p=document.createElement('p');frag.append(p)}
     const s=document.createElement('span');s.textContent=x.s;s.onclick=()=>jump(ch,i);p.append(s,' ');
   });
-  $('text').replaceChildren(frag);$('chap').value=ch;
+  $('text').replaceChildren(frag);$('chapName').textContent=book.chapters[ch].name;
 }
 function mark(scroll=true){
   $('text').querySelector('.cur')?.classList.remove('cur');
   const s=$('text').querySelectorAll('span')[pos];if(!s)return;
-  s.classList.add('cur');if(scroll)s.scrollIntoView({block:'center',behavior:'smooth'});
+  s.classList.add('cur');$('progress').max=list(ch).length-1;$('progress').value=pos;$('count').textContent=`${pos+1}/${list(ch).length}`;if(scroll)s.scrollIntoView({block:'center',behavior:'smooth'});
   store.set('pos-'+book.id,{ch,pos});
 }
-const isVi=v=>v.startsWith('vi/');
+const isVi=v=>v.includes('vi_VN');
+// "word = how to say it", applied to the speech only; the page keeps the original text.
+function applyFixes(text,voice){
+  for(const line of (store.get(isVi(voice)?'fix-vi':'fix-en')||'').split('\n')){
+    const[from,to]=line.split('=').map(p=>p?.trim().normalize('NFC'));
+    if(!from||!to)continue;
+    const safe=from.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    text=text.replace(new RegExp('(?<![\\p{L}\\p{N}])'+safe+'(?![\\p{L}\\p{N}])','giu'),()=>to);
+  }
+  return text;
+}
 function isVietnamese(b){
   const t=b.chapters.slice(0,5).flatMap(c=>c.paras).join(' ').slice(0,5000).normalize('NFC');
   const letters=t.match(/\p{L}/gu)?.length||1;
@@ -137,13 +149,13 @@ function show(b){
   halt();clearClips();lists=new Map();book=b;
   const at=store.get('pos-'+b.id)||{ch:0,pos:0};
   ch=Math.min(at.ch,b.chapters.length-1);pos=Math.max(0,Math.min(at.pos,list(ch).length-1));
-  $('chap').replaceChildren(...b.chapters.map((x,i)=>new Option(x.name,i)));
+  $('title').textContent=b.title;
   chooseVoice(b);
-  $('book').hidden=false;render();mark(pos>0);store.set('last',b.id);
+  view(false);render();labels();mark(pos>0);store.set('last',b.id);
 }
 
 /* ---------- playback ---------- */
-function button(){$('play').textContent=playing?'⏸ Pause':'▶ Play'}
+function button(){$('play').textContent=playing?'⏸':'▶';$('play').ariaLabel=playing?'Pause':'Play'}
 function halt(){playing=false;live=false;turn++;player.pause();button()}
 async function start(){
   if(!book)return say('Add a book or paste some text first.');
@@ -189,14 +201,40 @@ function step(d){
 
 /* ---------- controls ---------- */
 $('play').onclick=toggle;$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
-function speed(){const r=+$('rate').value;$('rateLbl').textContent=r.toFixed(2)+'×';player.defaultPlaybackRate=player.playbackRate=r}
+function speed(){const r=+$('rate').value;$('rateLbl').textContent=r.toFixed(2)+'×';$('speedBtn').textContent=+r.toFixed(2)+'×';player.defaultPlaybackRate=player.playbackRate=r}
 const settings=()=>store.set('settings',{voice:$('voice').value,gap:$('gap').value,rate:$('rate').value});
 $('rate').oninput=()=>{speed();settings()};
 $('voice').onchange=$('gap').onchange=()=>{
   const v=$('voice').value;store.set(isVi(v)?'voice-vi':'voice-en',v);if(book)store.set('voice-'+book.id,v);
-  settings();clearClips();if(playing)start();else live=false};
+  settings();labels();clearClips();if(playing)start();else live=false};
 $('sleep').onchange=e=>sleepAt=+e.target.value?Date.now()+e.target.value*60000:0;
-$('chap').onchange=e=>{const c=+e.target.value,was=playing;halt();ch=c;pos=0;render();mark(false);if(was)tapStart()};
+function labels(){
+  const v=$('voice').value;
+  $('voiceBtn').textContent=$('voice').selectedOptions[0]?.dataset.short||'Voice';
+  $('fixes').value=store.get(isVi(v)?'fix-vi':'fix-en')||'';
+}
+$('fixes').onchange=e=>{store.set(isVi($('voice').value)?'fix-vi':'fix-en',e.target.value);clearClips();if(playing)start();else live=false};
+for(const b of document.querySelectorAll('[data-open]'))b.onclick=()=>$(b.dataset.open).showModal();
+for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
+for(const d of document.querySelectorAll('dialog'))d.onclick=e=>{if(e.target===d&&e.clientY<d.getBoundingClientRect().top)d.close()};
+for(const r of [0.8,1,1.2,1.5,2]){const b=document.createElement('button');b.textContent=r+'×';b.onclick=()=>{$('rate').value=r;speed();settings()};$('presets').append(b)}
+function view(home){
+  home=home||!book;
+  $('home').hidden=!home;$('book').hidden=home;$('homeBtn').toggleAttribute('aria-current',home);
+  scrollTo(0,0);
+}
+$('homeBtn').onclick=()=>view(true);
+$('topBtn').onclick=()=>scrollTo({top:0,behavior:'smooth'});
+$('progress').onchange=e=>{if(book)jump(ch,+e.target.value)};
+$('chapBtn').onclick=()=>{
+  if(!book)return say('Open a book first.');
+  $('chapList').replaceChildren(...book.chapters.map((x,i)=>{
+    const b=document.createElement('button');b.textContent=x.name;if(i===ch)b.setAttribute('aria-current','true');
+    b.onclick=()=>{const was=playing;halt();ch=i;pos=0;view(false);render();mark(false);scrollTo(0,0);$('chapSheet').close();if(was)tapStart()};
+    return b;
+  }));
+  $('chapSheet').showModal();$('chapList').querySelector('[aria-current]')?.scrollIntoView({block:'center'});
+};
 if('mediaSession'in navigator){
   const set=(n,f)=>{try{navigator.mediaSession.setActionHandler(n,f)}catch{}};
   set('play',()=>{if(!playing)toggle()});set('pause',()=>{if(playing)toggle()});
@@ -204,27 +242,31 @@ if('mediaSession'in navigator){
 }
 
 /* ---------- library ---------- */
-async function shelf(selected){
-  const all=await tx('readonly',s=>s.getAll());
-  $('shelfRow').hidden=!all.length;
-  $('shelf').replaceChildren(...all.map(b=>new Option(b.title,b.id)));
-  const b=all.find(b=>b.id===selected)||all[0];
-  if(b){$('shelf').value=b.id;if(book?.id!==b.id)show(b)}else{halt();book=null;$('book').hidden=true}
+function open(b){
+  if(book?.id===b.id){view(false);mark()}else show(b);
+}
+async function shelf(){
+  const all=(await tx('readonly',s=>s.getAll())).reverse();
+  $('shelf').replaceChildren(...all.map(b=>{
+    const row=document.createElement('div'),pick=document.createElement('button'),del=document.createElement('button');
+    row.className='books';pick.textContent=b.title;del.textContent='Remove';
+    pick.onclick=()=>open(b);
+    del.onclick=async()=>{
+      if(del.textContent!=='Sure?'){del.textContent='Sure?';setTimeout(()=>del.textContent='Remove',3000);return}
+      await tx('readwrite',s=>s.delete(b.id));try{localStorage.removeItem('pos-'+b.id)}catch{}
+      if(book?.id===b.id){halt();clearClips();book=null;$('text').replaceChildren();$('count').textContent=''}
+      await shelf();
+    };
+    row.append(pick,del);return row;
+  }));
+  return all;
 }
 async function add(b){
   if(!b.chapters.length)throw Error('No readable text found. Scanned pages are not supported yet.');
   b.id=String(Date.now());
-  await tx('readwrite',s=>s.put(b));await shelf(b.id);
+  await tx('readwrite',s=>s.put(b));await shelf();show(b);
   say('Saved on your phone. Press Play, or tap any sentence.');
 }
-$('shelf').onchange=e=>shelf(e.target.value);
-$('remove').onclick=async()=>{
-  const b=$('remove');
-  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Sure?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Remove'},3000);return}
-  delete b.dataset.sure;b.textContent='Remove';
-  halt();await tx('readwrite',s=>s.delete($('shelf').value));try{localStorage.removeItem('pos-'+$('shelf').value)}catch{}
-  book=null;await shelf();
-};
 $('open').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
@@ -243,7 +285,9 @@ $('usePaste').onclick=async()=>{
   if(!$('voice').value)$('voice').selectedIndex=0;
   // Free the space used by the two removed Vietnamese voices.
   caches.open('voices').then(async c=>{for(const r of await c.keys())if(/25hours_single|vivos/.test(r.url))await c.delete(r)}).catch(()=>{});
-  speed();await shelf(store.get('last'));
+  speed();labels();
+  const all=await shelf(),last=all.find(b=>b.id===store.get('last'));
+  if(last)show(last);else view(true);
 })().catch(e=>say('Could not load your books: '+e.message));
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(e=>say('Offline setup failed: '+e.message));
 navigator.storage?.persist?.();

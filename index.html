@@ -11,7 +11,7 @@
 :root{color-scheme:light dark;--bg:#f6f3ec;--card:#fffdf8;--ink:#232019;--mut:#6d6658;--line:#e0d9ca;--acc:#1f6f5c;--on:#fff;--hi:#ffe9a8}
 @media (prefers-color-scheme:dark){:root{--bg:#161512;--card:#201e1a;--ink:#ece7db;--mut:#a29a89;--line:#38342c;--acc:#6fc4ac;--on:#0e1f1a;--hi:#5a4a14}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
-main{max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 16px 300px}
+main{max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 16px 250px}
 h1{font:600 1.5rem Georgia,serif;margin:4px 0 12px}
 button,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
 .go{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
@@ -23,37 +23,69 @@ textarea{width:100%;min-height:100px;margin-bottom:8px}
 footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(8px + env(safe-area-inset-bottom))}
 footer>div{max-width:616px;margin:0 auto 8px}
 input[type=range]{accent-color:var(--acc);flex:4}
+.books{display:flex;gap:8px;margin-bottom:8px}.books button:first-child{flex:1;text-align:left}
+#title{font:600 1.2rem Georgia,serif;margin:4px 0}#chapName{color:var(--mut);margin:0}
+#progressRow span{flex:0 0 auto;font-size:13px;color:var(--mut)}#progress{width:100%}
+.bar button{border:0;background:none;padding:4px}
+#play{flex:0 0 64px;height:64px;border-radius:50%;background:var(--acc);color:var(--on);font-size:24px}
+#voiceBtn,#speedBtn{font-size:14px;border:1px solid var(--line);border-radius:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav button{font-size:13px}.nav button[aria-current]{color:var(--acc);font-weight:700}
+dialog{width:100%;max-width:640px;max-height:75vh;margin:auto auto 0;border:0;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));background:var(--card);color:var(--ink);overflow:auto}
+dialog::backdrop{background:#0008}dialog h3{margin:0 0 10px}dialog label{display:block;font-size:14px;color:var(--mut);margin-top:10px}
+dialog select,dialog input[type=range],dialog button{width:100%}#chapList button{text-align:left;margin-bottom:6px}#chapList button[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:700}
 </style>
 </head>
 <body>
 <main>
+<section id="home" hidden>
 <h1>Read Aloud</h1>
 <div class="row"><button class="go" id="open">Add book</button><button id="pasteBtn">Paste text</button></div>
 <input type="file" id="file" accept=".epub,.pdf,.txt,.md,application/epub+zip,application/pdf,text/plain" hidden>
 <div id="pasteBox" hidden><textarea id="paste" placeholder="Paste text here" aria-label="Text to read"></textarea><button class="go" id="usePaste">Save and read</button></div>
-<div class="row" id="shelfRow" hidden><select id="shelf" aria-label="Your books" style="flex:4"></select><button id="remove">Remove</button></div>
+<div id="shelf"></div>
+</section>
 <p id="msg" role="status"></p>
-<article id="book" hidden><select id="chap" aria-label="Chapter"></select><div id="text"></div></article>
+<article id="book" hidden><h2 id="title"></h2><p id="chapName"></p><div id="text"></div></article>
 </main>
 <footer>
-  <div class="row">
-    <select id="voice" aria-label="Voice">
-<optgroup label="English">
-      <option value="en/en_US/hfc_female/medium/en_US-hfc_female-medium">US female (HFC)</option>
-      <option value="en/en_US/lessac/medium/en_US-lessac-medium">US female (Lessac)</option>
-      <option value="en/en_US/ryan/medium/en_US-ryan-medium">US male (Ryan)</option>
-      <option value="en/en_GB/alan/medium/en_GB-alan-medium">British male (Alan)</option>
-      <option value="en/en_US/amy/low/en_US-amy-low">US female, small (Amy)</option>
-</optgroup>
-<optgroup label="Tiếng Việt">
-      <option value="vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium">Vietnamese (VAIS1000)</option>
-</optgroup>
-    </select>
-    <select id="gap" aria-label="Pause length"><option value="0.5">Short pauses</option><option value="1" selected>Natural pauses</option><option value="1.8">Long pauses</option></select>
+  <div class="row" id="progressRow"><input type="range" id="progress" min="0" value="0" aria-label="Position in chapter"><span id="count"></span></div>
+  <div class="row bar">
+    <button id="voiceBtn" data-open="voiceSheet">Voice</button>
+    <button id="prev" aria-label="Previous sentence">⏮</button>
+    <button id="play" aria-label="Play">▶</button>
+    <button id="next" aria-label="Next sentence">⏭</button>
+    <button id="speedBtn" data-open="speedSheet">1×</button>
   </div>
-  <div class="row"><label for="rate" id="rateLbl">1.00×</label><input type="range" id="rate" min="0.7" max="2.5" step="0.05" value="1"><select id="sleep" aria-label="Sleep timer" style="flex:2"><option value="0">No timer</option><option value="10">10 min</option><option value="20">20 min</option><option value="45">45 min</option></select></div>
-  <div class="row"><button id="prev">⏮ Back</button><button class="go" id="play" style="flex:2">▶ Play</button><button id="next">Next ⏭</button></div>
+  <div class="row bar nav">
+    <button id="homeBtn">🏠<br>Home</button>
+    <button id="chapBtn">📑<br>Chapters</button>
+    <button id="topBtn">⬆️<br>Top</button>
+    <button data-open="timerSheet">🌙<br>Timer</button>
+  </div>
 </footer>
+<dialog id="voiceSheet"><h3>Voice</h3>
+<select id="voice" aria-label="Voice"><optgroup label="English">
+<option value="en/en_US/hfc_female/medium/en_US-hfc_female-medium" data-short="HFC">US female (HFC)</option>
+<option value="en/en_US/lessac/medium/en_US-lessac-medium" data-short="Lessac">US female (Lessac)</option>
+<option value="en/en_US/ryan/medium/en_US-ryan-medium" data-short="Ryan">US male (Ryan)</option>
+<option value="en/en_GB/alan/medium/en_GB-alan-medium" data-short="Alan">British male (Alan)</option>
+<option value="en/en_US/amy/low/en_US-amy-low" data-short="Amy">US female, small (Amy)</option>
+</optgroup><optgroup label="Tiếng Việt">
+<option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#0" data-short="Ngọc Lan">Ngọc Lan (nữ, Bắc)</option>
+<option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#1" data-short="Minh Anh">Minh Anh (nữ, Bắc)</option>
+<option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#3" data-short="Thu Hà">Thu Hà (nữ, Bắc)</option>
+<option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#4" data-short="Yến Nhi">Yến Nhi (nữ, Nam)</option>
+<option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#2" data-short="Quang Huy">Quang Huy (nam, Bắc)</option>
+<option value="vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium" data-short="VAIS">VAIS1000 (nữ, Bắc)</option>
+</optgroup></select>
+<label for="gap">Pauses</label><select id="gap"><option value="0.5">Short pauses</option><option value="1" selected>Natural pauses</option><option value="1.8">Long pauses</option></select>
+<label for="fixes">Words to fix, one per line, for this voice's language. Example: Klein = Cờ lai</label><textarea id="fixes" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+<button class="go" data-close>Done</button></dialog>
+<dialog id="speedSheet"><h3>Speed <span id="rateLbl">1.00×</span></h3>
+<input type="range" id="rate" min="0.7" max="2.5" step="0.05" value="1" aria-label="Speed">
+<div class="row" id="presets"></div><button class="go" data-close>Done</button></dialog>
+<dialog id="timerSheet"><h3>Sleep timer</h3><select id="sleep" aria-label="Sleep timer"><option value="0">No timer</option><option value="10">10 min</option><option value="20">20 min</option><option value="45">45 min</option></select><p><button class="go" data-close>Done</button></p></dialog>
+<dialog id="chapSheet"><h3>Chapters</h3><div id="chapList"></div><button data-close>Close</button></dialog>
 <audio id="player"></audio>
 <script src="ort.wasm.min.js"></script>
 <script src="piper_phonemize.js"></script>

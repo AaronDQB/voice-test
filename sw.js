@@ -1,4 +1,4 @@
-const NAME='app-v4';
+const NAME='app-v5';
 const FILES=['./','index.html','app.js','books.js','manifest.json','icon.png','ort.wasm.min.js','ort-wasm-simd.wasm','ort-wasm.wasm','piper_phonemize.js','piper_phonemize.wasm','piper_phonemize.data','jszip.min.js','pdf.min.js','pdf.worker.min.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 // Remove old app files, but keep downloaded voices.
