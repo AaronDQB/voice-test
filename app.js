@@ -45,7 +45,10 @@ function wav(pcm,rate,silence){
   return{blob:new Blob([v],{type:'audio/wav'}),seconds:n/rate};
 }
 async function synthesize(text){
-  const ids=await phonemes(text),i=config.inference;
+  let ids=await phonemes(text);const i=config.inference;
+  // Skip any sound this voice was not built with (and the padding after it) instead of crashing.
+  const size=config.num_symbols||256;
+  ids=ids.filter((id,k)=>id<size&&!(id===0&&ids[k-1]>=size));
   const feeds={
     input:new ort.Tensor('int64',BigInt64Array.from(ids,BigInt),[1,ids.length]),
     input_lengths:new ort.Tensor('int64',BigInt64Array.from([BigInt(ids.length)]),[1]),
@@ -237,6 +240,9 @@ $('usePaste').onclick=async()=>{
 
 (async()=>{
   const s=store.get('settings');if(s){$('voice').value=s.voice;$('gap').value=s.gap;$('rate').value=s.rate}
+  if(!$('voice').value)$('voice').selectedIndex=0;
+  // Free the space used by the two removed Vietnamese voices.
+  caches.open('voices').then(async c=>{for(const r of await c.keys())if(/25hours_single|vivos/.test(r.url))await c.delete(r)}).catch(()=>{});
   speed();await shelf(store.get('last'));
 })().catch(e=>say('Could not load your books: '+e.message));
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(e=>say('Offline setup failed: '+e.message));
