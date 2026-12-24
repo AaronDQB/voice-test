@@ -12,7 +12,7 @@ function split(p){
   if(carry.trim())out.push(carry);
   return out;
 }
-const paras=t=>t.replace(/\r/g,'').split(/\n\s*\n/).map(p=>p.replace(/\s+/g,' ').trim()).filter(Boolean);
+const paras=t=>t.normalize('NFC').replace(/\r/g,'').split(/\n\s*\n/).map(p=>p.replace(/\s+/g,' ').trim()).filter(Boolean);
 
 async function readEpub(file){
   const zip=await JSZip.loadAsync(await file.arrayBuffer());

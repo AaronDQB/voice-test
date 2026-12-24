@@ -38,11 +38,18 @@ input[type=range]{accent-color:var(--acc);flex:4}
 <footer>
   <div class="row">
     <select id="voice" aria-label="Voice">
+<optgroup label="English">
       <option value="en/en_US/hfc_female/medium/en_US-hfc_female-medium">US female (HFC)</option>
       <option value="en/en_US/lessac/medium/en_US-lessac-medium">US female (Lessac)</option>
       <option value="en/en_US/ryan/medium/en_US-ryan-medium">US male (Ryan)</option>
       <option value="en/en_GB/alan/medium/en_GB-alan-medium">British male (Alan)</option>
       <option value="en/en_US/amy/low/en_US-amy-low">US female, small (Amy)</option>
+</optgroup>
+<optgroup label="Tiếng Việt">
+      <option value="vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium">Vietnamese (VAIS1000)</option>
+      <option value="vi/vi_VN/25hours_single/low/vi_VN-25hours_single-low">Vietnamese (25 Hours)</option>
+      <option value="vi/vi_VN/vivos/x_low/vi_VN-vivos-x_low">Vietnamese, small (VIVOS)</option>
+</optgroup>
     </select>
     <select id="gap" aria-label="Pause length"><option value="0.5">Short pauses</option><option value="1" selected>Natural pauses</option><option value="1.8">Long pauses</option></select>
   </div>

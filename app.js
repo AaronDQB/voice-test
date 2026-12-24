@@ -118,11 +118,24 @@ function mark(scroll=true){
   s.classList.add('cur');if(scroll)s.scrollIntoView({block:'center',behavior:'smooth'});
   store.set('pos-'+book.id,{ch,pos});
 }
+const isVi=v=>v.startsWith('vi/');
+function isVietnamese(b){
+  const t=b.chapters.slice(0,5).flatMap(c=>c.paras).join(' ').slice(0,5000).normalize('NFC');
+  const letters=t.match(/\p{L}/gu)?.length||1;
+  return(t.match(/[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/giu)?.length||0)/letters>.05;
+}
+// Use the voice last chosen for this book, otherwise one that matches its language.
+function chooseVoice(b){
+  const vi=isVietnamese(b),options=[...$('voice').options].map(o=>o.value);
+  const saved=store.get('voice-'+b.id),last=store.get(vi?'voice-vi':'voice-en');
+  $('voice').value=[saved,last].find(v=>options.includes(v))||options.find(v=>isVi(v)===vi);
+}
 function show(b){
   halt();clearClips();lists=new Map();book=b;
   const at=store.get('pos-'+b.id)||{ch:0,pos:0};
   ch=Math.min(at.ch,b.chapters.length-1);pos=Math.max(0,Math.min(at.pos,list(ch).length-1));
   $('chap').replaceChildren(...b.chapters.map((x,i)=>new Option(x.name,i)));
+  chooseVoice(b);
   $('book').hidden=false;render();mark(pos>0);store.set('last',b.id);
 }
 
@@ -176,7 +189,9 @@ $('play').onclick=toggle;$('prev').onclick=()=>step(-1);$('next').onclick=()=>st
 function speed(){const r=+$('rate').value;$('rateLbl').textContent=r.toFixed(2)+'×';player.defaultPlaybackRate=player.playbackRate=r}
 const settings=()=>store.set('settings',{voice:$('voice').value,gap:$('gap').value,rate:$('rate').value});
 $('rate').oninput=()=>{speed();settings()};
-$('voice').onchange=$('gap').onchange=()=>{settings();clearClips();if(playing)start();else live=false};
+$('voice').onchange=$('gap').onchange=()=>{
+  const v=$('voice').value;store.set(isVi(v)?'voice-vi':'voice-en',v);if(book)store.set('voice-'+book.id,v);
+  settings();clearClips();if(playing)start();else live=false};
 $('sleep').onchange=e=>sleepAt=+e.target.value?Date.now()+e.target.value*60000:0;
 $('chap').onchange=e=>{const c=+e.target.value,was=playing;halt();ch=c;pos=0;render();mark(false);if(was)tapStart()};
 if('mediaSession'in navigator){
