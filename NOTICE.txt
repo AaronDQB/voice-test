@@ -3,3 +3,4 @@ Third-party files in this folder:
 - piper_phonemize.*: from @diffusionstudio/piper-wasm 1.0.0, https://github.com/diffusionstudio/piper-wasm
   It includes piper-phonemize (MIT) and eSpeak NG (GPL-3.0, source: https://github.com/espeak-ng/espeak-ng)
 Voice models are downloaded from https://huggingface.co/diffusionstudio/piper-voices
+- JSZip 3.10.1 (MIT) and pdf.js 3.11.174 (Apache-2.0)

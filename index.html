@@ -2,41 +2,60 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Voice Test</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Read Aloud</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
-:root{color-scheme:light dark}
-body{font:17px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;padding:16px}
-select,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:10px}
-audio{width:100%}pre{white-space:pre-wrap}
+:root{color-scheme:light dark;--bg:#f6f3ec;--card:#fffdf8;--ink:#232019;--mut:#6d6658;--line:#e0d9ca;--acc:#1f6f5c;--on:#fff;--hi:#ffe9a8}
+@media (prefers-color-scheme:dark){:root{--bg:#161512;--card:#201e1a;--ink:#ece7db;--mut:#a29a89;--line:#38342c;--acc:#6fc4ac;--on:#0e1f1a;--hi:#5a4a14}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:calc(12px + env(safe-area-inset-top)) 16px 300px}
+h1{font:600 1.5rem Georgia,serif;margin:4px 0 12px}
+button,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
+.go{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+[hidden]{display:none!important}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px}.row>*{flex:1;min-width:0}
+textarea{width:100%;min-height:100px;margin-bottom:8px}
+#msg{color:var(--mut);min-height:1.5em;margin:4px 0}
+#chap{width:100%}#text{font:1.15rem/1.75 Georgia,serif;margin-top:14px}#text p{margin:0 0 1em}#text span{border-radius:4px}#text span.cur{background:var(--hi)}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(8px + env(safe-area-inset-bottom))}
+footer>div{max-width:616px;margin:0 auto 8px}
+input[type=range]{accent-color:var(--acc);flex:4}
 </style>
 </head>
 <body>
-<h1>Offline voice test</h1>
-<p id="offline">Preparing offline files…</p>
-<select id="voice" aria-label="Voice">
-<option value="en/en_US/hfc_female/medium/en_US-hfc_female-medium">US female (HFC)</option>
-<option value="en/en_US/lessac/medium/en_US-lessac-medium">US female (Lessac)</option>
-<option value="en/en_US/ryan/medium/en_US-ryan-medium">US male (Ryan)</option>
-<option value="en/en_GB/alan/medium/en_GB-alan-medium">British male (Alan)</option>
-<option value="en/en_US/amy/low/en_US-amy-low">US female, small and fast (Amy)</option>
-</select>
-<textarea id="text" rows="8" aria-label="Test text">The lighthouse had been dark for nine years when Mara found the key. It was taped inside a biscuit tin, with a short note. "Only if you mean it," the note said. She read it twice, then put on her coat.
-
-The path to the point was narrow and steep. Wind pushed at her from the sea, and the gulls complained overhead. By the time she reached the door, the sun was almost gone. The lock turned on the second try.
-
-She climbed all one hundred and twelve steps without stopping. At the top, the great lamp waited under a grey sheet. Did it still work? There was one way to find out. "Well," she said to the empty room, "I suppose I mean it." Then she pulled the lever, and the whole bay turned gold.
-
-Down in the village, people came to their windows. Old Tom took off his hat. Nobody said anything for a long while. They simply watched the light go round, and remembered who used to keep it.</textarea>
-<button id="go">Read aloud</button>
-<button id="stop">Stop</button>
-<audio id="player" controls></audio>
-<pre id="log" role="status"></pre>
+<main>
+<h1>Read Aloud</h1>
+<div class="row"><button class="go" id="open">Add book</button><button id="pasteBtn">Paste text</button></div>
+<input type="file" id="file" accept=".epub,.pdf,.txt,.md,application/epub+zip,application/pdf,text/plain" hidden>
+<div id="pasteBox" hidden><textarea id="paste" placeholder="Paste text here" aria-label="Text to read"></textarea><button class="go" id="usePaste">Save and read</button></div>
+<div class="row" id="shelfRow" hidden><select id="shelf" aria-label="Your books" style="flex:4"></select><button id="remove">Remove</button></div>
+<p id="msg" role="status"></p>
+<article id="book" hidden><select id="chap" aria-label="Chapter"></select><div id="text"></div></article>
+</main>
+<footer>
+  <div class="row">
+    <select id="voice" aria-label="Voice">
+      <option value="en/en_US/hfc_female/medium/en_US-hfc_female-medium">US female (HFC)</option>
+      <option value="en/en_US/lessac/medium/en_US-lessac-medium">US female (Lessac)</option>
+      <option value="en/en_US/ryan/medium/en_US-ryan-medium">US male (Ryan)</option>
+      <option value="en/en_GB/alan/medium/en_GB-alan-medium">British male (Alan)</option>
+      <option value="en/en_US/amy/low/en_US-amy-low">US female, small (Amy)</option>
+    </select>
+    <select id="gap" aria-label="Pause length"><option value="0.5">Short pauses</option><option value="1" selected>Natural pauses</option><option value="1.8">Long pauses</option></select>
+  </div>
+  <div class="row"><label for="rate" id="rateLbl">1.00×</label><input type="range" id="rate" min="0.7" max="2.5" step="0.05" value="1"><select id="sleep" aria-label="Sleep timer" style="flex:2"><option value="0">No timer</option><option value="10">10 min</option><option value="20">20 min</option><option value="45">45 min</option></select></div>
+  <div class="row"><button id="prev">⏮ Back</button><button class="go" id="play" style="flex:2">▶ Play</button><button id="next">Next ⏭</button></div>
+</footer>
+<audio id="player"></audio>
 <script src="ort.wasm.min.js"></script>
 <script src="piper_phonemize.js"></script>
+<script src="jszip.min.js"></script>
+<script src="pdf.min.js"></script>
+<script src="pdf.worker.min.js"></script>
+<script src="books.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
