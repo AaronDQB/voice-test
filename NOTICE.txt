@@ -1,0 +1,5 @@
+Third-party files in this folder:
+- ort*.js / ort*.wasm: ONNX Runtime Web 1.18.0, MIT licence, https://github.com/microsoft/onnxruntime
+- piper_phonemize.*: from @diffusionstudio/piper-wasm 1.0.0, https://github.com/diffusionstudio/piper-wasm
+  It includes piper-phonemize (MIT) and eSpeak NG (GPL-3.0, source: https://github.com/espeak-ng/espeak-ng)
+Voice models are downloaded from https://huggingface.co/diffusionstudio/piper-voices

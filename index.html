@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{color-scheme:light dark}
+body{font:17px/1.5 system-ui,sans-serif;max-width:600px;margin:auto;padding:16px}
+select,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:10px}
+audio{width:100%}pre{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>Offline voice test</h1>
+<p id="offline">Preparing offline files…</p>
+<select id="voice" aria-label="Voice">
+<option value="en/en_US/hfc_female/medium/en_US-hfc_female-medium">US female (HFC)</option>
+<option value="en/en_US/lessac/medium/en_US-lessac-medium">US female (Lessac)</option>
+<option value="en/en_US/ryan/medium/en_US-ryan-medium">US male (Ryan)</option>
+<option value="en/en_GB/alan/medium/en_GB-alan-medium">British male (Alan)</option>
+<option value="en/en_US/amy/low/en_US-amy-low">US female, small and fast (Amy)</option>
+</select>
+<textarea id="text" rows="8" aria-label="Test text">The lighthouse had been dark for nine years when Mara found the key. It was taped inside a biscuit tin, with a short note. "Only if you mean it," the note said. She read it twice, then put on her coat.
+
+The path to the point was narrow and steep. Wind pushed at her from the sea, and the gulls complained overhead. By the time she reached the door, the sun was almost gone. The lock turned on the second try.
+
+She climbed all one hundred and twelve steps without stopping. At the top, the great lamp waited under a grey sheet. Did it still work? There was one way to find out. "Well," she said to the empty room, "I suppose I mean it." Then she pulled the lever, and the whole bay turned gold.
+
+Down in the village, people came to their windows. Old Tom took off his hat. Nobody said anything for a long while. They simply watched the light go round, and remembered who used to keep it.</textarea>
+<button id="go">Read aloud</button>
+<button id="stop">Stop</button>
+<audio id="player" controls></audio>
+<pre id="log" role="status"></pre>
+<script src="ort.wasm.min.js"></script>
+<script src="piper_phonemize.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
