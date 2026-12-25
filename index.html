@@ -70,6 +70,19 @@ dialog select,dialog input[type=range],dialog button{width:100%}#chapList button
 <option value="en/en_US/ryan/medium/en_US-ryan-medium" data-short="Ryan">US male (Ryan)</option>
 <option value="en/en_GB/alan/medium/en_GB-alan-medium" data-short="Alan">British male (Alan)</option>
 <option value="en/en_US/amy/low/en_US-amy-low" data-short="Amy">US female, small (Amy)</option>
+<option value="en/en_US/kristin/medium/en_US-kristin-medium" data-short="Kristin">US female (Kristin)</option>
+<option value="en/en_US/ljspeech/medium/en_US-ljspeech-medium" data-short="LJ">US female (LJ)</option>
+<option value="en/en_US/amy/medium/en_US-amy-medium" data-short="Amy+">US female (Amy, clearer)</option>
+<option value="en/en_US/hfc_male/medium/en_US-hfc_male-medium" data-short="HFC ♂">US male (HFC)</option>
+<option value="en/en_US/joe/medium/en_US-joe-medium" data-short="Joe">US male (Joe)</option>
+<option value="en/en_US/john/medium/en_US-john-medium" data-short="John">US male (John)</option>
+<option value="en/en_US/norman/medium/en_US-norman-medium" data-short="Norman">US male (Norman)</option>
+<option value="en/en_US/bryce/medium/en_US-bryce-medium" data-short="Bryce">US male (Bryce)</option>
+<option value="en/en_US/kusal/medium/en_US-kusal-medium" data-short="Kusal">US male (Kusal)</option>
+<option value="en/en_GB/cori/medium/en_GB-cori-medium" data-short="Cori">British female (Cori)</option>
+<option value="en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium" data-short="Jenny">British female (Jenny)</option>
+<option value="en/en_GB/alba/medium/en_GB-alba-medium" data-short="Alba">Scottish female (Alba)</option>
+<option value="en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium" data-short="Northern">British male (Northern)</option>
 </optgroup><optgroup label="Tiếng Việt">
 <option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#0" data-short="Ngọc Lan">Ngọc Lan (nữ, Bắc)</option>
 <option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#1" data-short="Minh Anh">Minh Anh (nữ, Bắc)</option>
@@ -77,8 +90,11 @@ dialog select,dialog input[type=range],dialog button{width:100%}#chapList button
 <option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#4" data-short="Yến Nhi">Yến Nhi (nữ, Nam)</option>
 <option value="https://huggingface.co/CakeByVPBank/piper-pgl-v4-vi_VN-version39_epoch39/resolve/main/vi_VN-csa-voice-piper-v3-medium#2" data-short="Quang Huy">Quang Huy (nam, Bắc)</option>
 <option value="vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium" data-short="VAIS">VAIS1000 (nữ, Bắc)</option>
+<option value="https://huggingface.co/vnhellboy/vietnamese-piper-voices/resolve/main/vits-piper-vi_VN-tramvang-medium/vi_VN-tramvang-medium" data-short="Trầm Vang">Trầm Vang (nam, Bắc, giọng trầm)</option>
+<option value="https://huggingface.co/vnhellboy/vietnamese-piper-voices/resolve/main/vits-piper-vi_VN-diemdam-medium/vi_VN-diemdam-medium" data-short="Điềm Đạm">Điềm Đạm (nam, Bắc, nhẹ nhàng)</option>
+<option value="https://huggingface.co/vnhellboy/vietnamese-piper-voices/resolve/main/vits-piper-vi_VN-altotram-medium/vi_VN-altotram-medium" data-short="Alto Trầm">Alto Trầm (nữ, Bắc, giọng ấm)</option>
 </optgroup></select>
-<label for="gap">Pauses</label><select id="gap"><option value="0.5">Short pauses</option><option value="1" selected>Natural pauses</option><option value="1.8">Long pauses</option></select>
+<label for="gap">Pauses</label><select id="gap"><option value="0.25">Very short pauses</option><option value="0.6">Short pauses</option><option value="1" selected>Natural pauses</option><option value="2">Long pauses</option></select>
 <label for="fixes">Words to fix, one per line, for this voice's language. Example: Klein = Cờ lai</label><textarea id="fixes" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
 <button class="go" data-close>Done</button></dialog>
 <dialog id="speedSheet"><h3>Speed <span id="rateLbl">1.00×</span></h3>

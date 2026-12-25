@@ -25,26 +25,49 @@ async function load(voice){
   config=JSON.parse(await(await cached(base+'.onnx.json','voice settings')).text());
   const model=await(await cached(base+'.onnx','voice model')).arrayBuffer();
   await session?.release();
-  session=await ort.InferenceSession.create(model,{executionProviders:['wasm']});
+  session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],enableCpuMemArena:false,enableMemPattern:false});
   loaded=path;
   say('');
 }
-async function phonemes(text){
-  let ids,err='';
+// Preparing text is memory-hungry on a phone, so do many sentences in one go and remember the result.
+const known=new Map();
+async function phonemize(texts){
+  const lang=config.espeak.voice,todo=[...new Set(texts)].filter(t=>!known.has(lang+'|'+t));
+  if(!todo.length)return;
   phonemizerFiles||=Promise.all(['piper_phonemize.wasm','piper_phonemize.data'].map(f=>fetch(f).then(r=>r.arrayBuffer())));
-  const[wasmBinary,data]=await phonemizerFiles;   // loaded once, reused for every sentence
-  const m=await createPiperPhonemize({wasmBinary,getPreloadedPackage:()=>data,print:d=>ids=JSON.parse(d).phoneme_ids,printErr:d=>err+=d});
-  m.callMain(['-l',config.espeak.voice,'--input',JSON.stringify([{text}]),'--espeak_data','/espeak-ng-data']);
-  if(!ids)throw Error('Could not process text. '+err);
-  return ids;
+  const[wasmBinary,data]=await phonemizerFiles;
+  const out=[];let err='';
+  const m=await createPiperPhonemize({wasmBinary,getPreloadedPackage:()=>data,print:d=>out.push(JSON.parse(d).phoneme_ids),printErr:d=>err+=d});
+  m.callMain(['-l',lang,'--input',JSON.stringify(todo.map(text=>({text}))),'--espeak_data','/espeak-ng-data']);
+  if(out.length!==todo.length)throw Error('Could not process text. '+err);
+  if(known.size>600)known.clear();
+  todo.forEach((t,i)=>known.set(lang+'|'+t,out[i]));
 }
-function wav(pcm,rate,silence){
-  const n=pcm.length+Math.round(rate*silence),v=new DataView(new ArrayBuffer(44+n*2));
+async function phonemes(text){
+  await phonemize([text]);
+  return known.get(config.espeak.voice+'|'+text);
+}
+function trim(p,rate){
+  let a=0,b=p.length;
+  while(a<b&&Math.abs(p[a])<.01)a++;
+  while(b>a&&Math.abs(p[b-1])<.01)b--;
+  if(a>=b)return p;
+  const edge=Math.round(rate*.02);
+  return p.subarray(Math.max(0,a-edge),Math.min(p.length,b+edge));
+}
+// Joins sentences and their pauses into one audio file.
+function wav(parts,rate){
+  const n=parts.reduce((s,p)=>s+p.pcm.length+Math.round(rate*p.silence),0),v=new DataView(new ArrayBuffer(44+n*2));
   const str=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
   str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
   v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);
-  pcm.forEach((s,i)=>v.setInt16(44+i*2,Math.max(-1,Math.min(1,s))*32767,true));
-  return{blob:new Blob([v],{type:'audio/wav'}),seconds:n/rate};
+  let at=0;const offsets=[];
+  for(const p of parts){
+    offsets.push(at/rate);
+    p.pcm.forEach((s,i)=>v.setInt16(44+(at+i)*2,Math.max(-1,Math.min(1,s))*32767,true));
+    at+=p.pcm.length+Math.round(rate*p.silence);
+  }
+  return{blob:new Blob([v],{type:'audio/wav'}),seconds:n/rate,offsets};
 }
 async function synthesize(text){
   let ids=await phonemes(text);const i=config.inference;
@@ -67,7 +90,7 @@ async function tx(mode,fn){const d=await database;return new Promise((ok,no)=>{c
 
 /* ---------- reading state ---------- */
 let book=null,ch=0,pos=0,playing=false,live=false,turn=0,epoch=0,sleepAt=0;
-let lists=new Map(),clips=new Map(),chain=Promise.resolve();
+let lists=new Map(),clips=new Map(),chain=Promise.resolve(),current=null;
 
 // All sentences of one chapter, each tagged with its paragraph number.
 function list(c){
@@ -79,33 +102,53 @@ function after(c,i){
   for(let d=c+1;d<book.chapters.length;d++)if(list(d).length)return[d,0];
   return null;
 }
-function clearClips(){epoch++;for(const c of clips.values())c.then(u=>u&&URL.revokeObjectURL(u),()=>{});clips=new Map()}
+const free=e=>e.job.then(v=>v&&URL.revokeObjectURL(v.url),()=>{});
+function clearClips(){epoch++;clips.forEach(free);clips=new Map();current=null}
+// Let the screen and audio events run between sentences (timers are slowed when locked).
+const breathe=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});
 
-// Sentences are generated one at a time, in order. The pause is silence inside the clip,
-// so it still works while the screen is locked.
-function clip(c,i){
+// A clip is a run of sentences, at least "target" seconds long, from sentence i. Longer clips
+// mean fewer file changes while the screen is locked. Pauses are silence inside the file.
+function clip(c,i,target){
   const key=c+':'+i;
-  if(!clips.has(key)){
-    const mine=epoch,voice=$('voice').value,gap=+$('gap').value;
-    const job=chain.catch(()=>{}).then(async()=>{
-      if(mine!==epoch)return null;
-      await load(voice);
-      const l=list(c),x=l[i],endsPara=l[i+1]?.n!==x.n;
-      const pcm=await synthesize(applyFixes(x.s.trim(),voice));
-      const stopMark=/[.!?。！？]["'”’)]*\s*$/.test(x.s);
-      const url=URL.createObjectURL(wav(pcm,config.audio.sample_rate,(endsPara?.9:stopMark?.35:.15)*gap).blob);
-      if(mine!==epoch){URL.revokeObjectURL(url);return null}
-      return url;
-    });
-    chain=job;clips.set(key,job);
-    job.catch(()=>clips.delete(key));
-  }
-  return clips.get(key);
+  let e=clips.get(key);
+  if(e)return e;
+  e={};clips.set(key,e);
+  const mine=epoch,voice=$('voice').value,gap=+$('gap').value;
+  const stale=()=>mine!==epoch||clips.get(key)!==e;
+  const job=chain.catch(()=>{}).then(async()=>{
+    if(stale())return null;
+    await load(voice);
+    const l=list(c),rate=config.audio.sample_rate,parts=[];
+    const spoken=k=>applyFixes(l[k].s.trim(),voice);
+    let k=i,seconds=0;
+    do{
+      if(target&&(k-i)%12===0)await phonemize(l.slice(k,k+12).map((_,j)=>spoken(k+j)));
+      const pcm=trim(await synthesize(spoken(k)),rate);
+      const endsPara=l[k+1]?.n!==l[k].n,stopMark=/[.!?。！？]["'”’)]*\s*$/.test(l[k].s);
+      const silence=(endsPara?.4:stopMark?.18:.06)*gap;
+      parts.push({pcm,silence});seconds+=pcm.length/rate+silence;k++;
+      await breathe();
+      if(stale())return null;
+    }while(k<l.length&&seconds<target);
+    const w=wav(parts,rate);
+    return e.value={url:URL.createObjectURL(w.blob),c,start:i,end:k,offsets:w.offsets,seconds:w.seconds};
+  });
+  e.job=chain=job;
+  job.catch(()=>{if(clips.get(key)===e)clips.delete(key)});
+  return e;
 }
-function prefetch(){
-  let at=[ch,pos];const keep=new Set([ch+':'+pos]);
-  for(let k=0;k<4&&(at=after(...at));k++){keep.add(at.join(':'));clip(...at).catch(()=>{})}
-  for(const[key,c]of clips)if(!keep.has(key)){clips.delete(key);c.then(u=>u&&URL.revokeObjectURL(u),()=>{})}
+// Keep the next two clips ready while this one plays.
+async function prefetch(v){
+  const keep=new Set([v.c+':'+v.start]);
+  let at=after(v.c,v.end-1),target=Math.min(30,Math.max(8,v.seconds*3));
+  for(let n=0;n<2&&at;n++){
+    keep.add(at.join(':'));
+    const next=await clip(...at,target).job.catch(()=>null);
+    if(!next||current!==v)return;
+    at=after(next.c,next.end-1);target=30;
+  }
+  for(const[key,e]of clips)if(!keep.has(key)){clips.delete(key);free(e)}
 }
 
 /* ---------- display ---------- */
@@ -162,24 +205,35 @@ async function start(){
   halt();playing=true;button();const my=turn;
   try{
     if(!list(ch).length)throw Error('This chapter has no readable text.');
-    const url=await clip(ch,pos);
-    if(my!==turn||!url)return;
-    player.src=url;player.playbackRate=+$('rate').value;live=true;mark();say('');
-    prefetch();
-    await player.play();
+    const e=clip(ch,pos,0);
+    const v=e.value||await e.job;   // a ready clip is played at once, even with the screen locked
+    if(my!==turn||!v)return;
+    current=v;player.src=v.url;player.playbackRate=+$('rate').value;live=true;mark();say('');
+    const playingNow=player.play();
+    prefetch(v);
+    await playingNow;
     if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:book.title,artist:book.chapters[ch].name});
   }catch(e){if(my===turn){halt();say(e.name==='NotAllowedError'?'Tap Play again to start.':'Could not play: '+e.message)}}
 }
 // iPhone only allows sound that starts from a tap, so play a moment of silence right away.
 function tapStart(){
-  live=false;player.src=URL.createObjectURL(wav(new Float32Array(0),22050,.1).blob);player.play().catch(()=>{});
+  live=false;player.src=URL.createObjectURL(wav([{pcm:new Float32Array(0),silence:.1}],22050).blob);player.play().catch(()=>{});
   say(loaded?'':'Loading voice…');start();
 }
 function jump(c,i){ch=c;pos=i;mark();if(playing)start();else tapStart()}
+function timeUp(){
+  if(!sleepAt||Date.now()<sleepAt)return false;
+  sleepAt=0;$('sleep').value=0;halt();say('Sleep timer ended.');return true;
+}
+// Move the highlight along as the clip plays.
+player.ontimeupdate=()=>{
+  if(!live||!playing||!current||timeUp())return;
+  let k=0;while(k+1<current.offsets.length&&current.offsets[k+1]<=player.currentTime)k++;
+  if(ch===current.c&&pos!==current.start+k){pos=current.start+k;mark()}
+};
 player.onended=()=>{
-  if(!live||!playing)return;
-  if(sleepAt&&Date.now()>=sleepAt){sleepAt=0;$('sleep').value=0;halt();say('Sleep timer ended.');return}
-  const at=after(ch,pos);
+  if(!live||!playing||!current||timeUp())return;
+  const at=after(current.c,current.end-1);
   if(!at){halt();say('Finished the book.');return}
   const changed=at[0]!==ch;[ch,pos]=at;if(changed)render();start();
 };
@@ -196,10 +250,13 @@ function step(d){
   if(d>0){const at=after(ch,pos);if(!at)return;[c,i]=at}
   else if(i<0){do c--;while(c>=0&&!list(c).length);if(c<0)return;i=list(c).length-1}
   const changed=c!==ch;ch=c;pos=i;if(changed)render();mark();
-  if(playing)start();else live=false;
+  // Already inside the clip that is loaded: just move within it.
+  if(live&&current&&c===current.c&&i>=current.start&&i<current.end)player.currentTime=current.offsets[i-current.start];
+  else if(playing)start();else live=false;
 }
 
 /* ---------- controls ---------- */
+if(navigator.audioSession)navigator.audioSession.type='playback';
 $('play').onclick=toggle;$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 function speed(){const r=+$('rate').value;$('rateLbl').textContent=r.toFixed(2)+'×';$('speedBtn').textContent=+r.toFixed(2)+'×';player.defaultPlaybackRate=player.playbackRate=r}
 const settings=()=>store.set('settings',{voice:$('voice').value,gap:$('gap').value,rate:$('rate').value});
@@ -283,6 +340,7 @@ $('usePaste').onclick=async()=>{
 (async()=>{
   const s=store.get('settings');if(s){$('voice').value=s.voice;$('gap').value=s.gap;$('rate').value=s.rate}
   if(!$('voice').value)$('voice').selectedIndex=0;
+  if(!$('gap').value)$('gap').value='0.6';   // older pause settings no longer exist
   // Free the space used by the two removed Vietnamese voices.
   caches.open('voices').then(async c=>{for(const r of await c.keys())if(/25hours_single|vivos/.test(r.url))await c.delete(r)}).catch(()=>{});
   speed();labels();

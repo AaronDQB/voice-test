@@ -5,3 +5,4 @@ Third-party files in this folder:
 Voice models are downloaded from https://huggingface.co/diffusionstudio/piper-voices
 - JSZip 3.10.1 (MIT) and pdf.js 3.11.174 (Apache-2.0)
 - Vietnamese CSA voices downloaded from huggingface.co/CakeByVPBank (MIT)
+- Extra Vietnamese voices downloaded from huggingface.co/vnhellboy (licence 'other'; lineage includes research-only data, personal use)
