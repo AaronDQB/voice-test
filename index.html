@@ -94,6 +94,7 @@ dialog select,dialog input[type=range],dialog button{width:100%}#chapList button
 <option value="https://huggingface.co/vnhellboy/vietnamese-piper-voices/resolve/main/vits-piper-vi_VN-diemdam-medium/vi_VN-diemdam-medium" data-short="Điềm Đạm">Điềm Đạm (nam, Bắc, nhẹ nhàng)</option>
 <option value="https://huggingface.co/vnhellboy/vietnamese-piper-voices/resolve/main/vits-piper-vi_VN-altotram-medium/vi_VN-altotram-medium" data-short="Alto Trầm">Alto Trầm (nữ, Bắc, giọng ấm)</option>
 </optgroup></select>
+<p id="genSpeed" style="font-size:14px;color:var(--mut);margin:8px 0 0"></p>
 <label for="gap">Pauses</label><select id="gap"><option value="0.25">Very short pauses</option><option value="0.6">Short pauses</option><option value="1" selected>Natural pauses</option><option value="2">Long pauses</option></select>
 <label for="fixes">Words to fix, one per line, for this voice's language. Example: Klein = Cờ lai</label><textarea id="fixes" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
 <button class="go" data-close>Done</button></dialog>
@@ -103,8 +104,6 @@ dialog select,dialog input[type=range],dialog button{width:100%}#chapList button
 <dialog id="timerSheet"><h3>Sleep timer</h3><select id="sleep" aria-label="Sleep timer"><option value="0">No timer</option><option value="10">10 min</option><option value="20">20 min</option><option value="45">45 min</option></select><p><button class="go" data-close>Done</button></p></dialog>
 <dialog id="chapSheet"><h3>Chapters</h3><div id="chapList"></div><button data-close>Close</button></dialog>
 <audio id="player"></audio>
-<script src="ort.wasm.min.js"></script>
-<script src="piper_phonemize.js"></script>
 <script src="jszip.min.js"></script>
 <script src="pdf.min.js"></script>
 <script src="pdf.worker.min.js"></script>

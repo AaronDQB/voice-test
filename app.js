@@ -2,85 +2,23 @@ const $=id=>document.getElementById(id);
 const say=t=>$('msg').textContent=t;
 const HF='https://huggingface.co/diffusionstudio/piper-voices/resolve/main/';
 const player=$('player');
-ort.env.wasm.numThreads=1;
-ort.env.wasm.wasmPaths=new URL('./',location.href).href;
-let phonemizerFiles=null,session=null,config=null,loaded='',speaker=0;
-async function cached(url,label){
-  const cache=await caches.open('voices');
-  let res=await cache.match(url);
-  if(!res){
-    say('Downloading '+label+' (needs internet, once)…');
-    const net=await fetch(url);
-    if(!net.ok)throw Error('Download failed: '+net.status);
-    const blob=await net.blob();
-    await cache.put(url,new Response(blob));
-    return blob;
-  }
-  return res.blob();
-}
-async function load(voice){
-  const[path,sid]=voice.split('#'),base=path.startsWith('https:')?path:HF+path;
-  speaker=+sid||0;
-  if(loaded===path)return;
-  config=JSON.parse(await(await cached(base+'.onnx.json','voice settings')).text());
-  const model=await(await cached(base+'.onnx','voice model')).arrayBuffer();
-  await session?.release();
-  session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],enableCpuMemArena:false,enableMemPattern:false});
-  loaded=path;
-  say('');
-}
-// Preparing text is memory-hungry on a phone, so do many sentences in one go and remember the result.
-const known=new Map();
-async function phonemize(texts){
-  const lang=config.espeak.voice,todo=[...new Set(texts)].filter(t=>!known.has(lang+'|'+t));
-  if(!todo.length)return;
-  phonemizerFiles||=Promise.all(['piper_phonemize.wasm','piper_phonemize.data'].map(f=>fetch(f).then(r=>r.arrayBuffer())));
-  const[wasmBinary,data]=await phonemizerFiles;
-  const out=[];let err='';
-  const m=await createPiperPhonemize({wasmBinary,getPreloadedPackage:()=>data,print:d=>out.push(JSON.parse(d).phoneme_ids),printErr:d=>err+=d});
-  m.callMain(['-l',lang,'--input',JSON.stringify(todo.map(text=>({text}))),'--espeak_data','/espeak-ng-data']);
-  if(out.length!==todo.length)throw Error('Could not process text. '+err);
-  if(known.size>600)known.clear();
-  todo.forEach((t,i)=>known.set(lang+'|'+t,out[i]));
-}
-async function phonemes(text){
-  await phonemize([text]);
-  return known.get(config.espeak.voice+'|'+text);
-}
-function trim(p,rate){
-  let a=0,b=p.length;
-  while(a<b&&Math.abs(p[a])<.01)a++;
-  while(b>a&&Math.abs(p[b-1])<.01)b--;
-  if(a>=b)return p;
-  const edge=Math.round(rate*.02);
-  return p.subarray(Math.max(0,a-edge),Math.min(p.length,b+edge));
-}
-// Joins sentences and their pauses into one audio file.
-function wav(parts,rate){
-  const n=parts.reduce((s,p)=>s+p.pcm.length+Math.round(rate*p.silence),0),v=new DataView(new ArrayBuffer(44+n*2));
-  const str=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
-  str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
-  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);
-  let at=0;const offsets=[];
-  for(const p of parts){
-    offsets.push(at/rate);
-    p.pcm.forEach((s,i)=>v.setInt16(44+(at+i)*2,Math.max(-1,Math.min(1,s))*32767,true));
-    at+=p.pcm.length+Math.round(rate*p.silence);
-  }
-  return{blob:new Blob([v],{type:'audio/wav'}),seconds:n/rate,offsets};
-}
-async function synthesize(text){
-  let ids=await phonemes(text);const i=config.inference;
-  // Skip any sound this voice was not built with (and the padding after it) instead of crashing.
-  const size=config.num_symbols||256;
-  ids=ids.filter((id,k)=>id<size&&!(id===0&&ids[k-1]>=size));
-  const feeds={
-    input:new ort.Tensor('int64',BigInt64Array.from(ids,BigInt),[1,ids.length]),
-    input_lengths:new ort.Tensor('int64',BigInt64Array.from([BigInt(ids.length)]),[1]),
-    scales:new ort.Tensor('float32',Float32Array.from([i.noise_scale,i.length_scale,i.noise_w]),[3])
-  };
-  if(config.num_speakers>1)feeds.sid=new ort.Tensor('int64',BigInt64Array.from([BigInt(speaker)]),[1]);
-  return(await session.run(feeds)).output.data;
+const silentBlob=(()=>{const v=new DataView(new ArrayBuffer(4454));const s=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  s(0,'RIFF');v.setUint32(4,4446,true);s(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,22050,true);v.setUint32(28,44100,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,4410,true);
+  return new Blob([v],{type:'audio/wav'})})();
+
+/* ---------- voice engine (runs in worker.js so the page never freezes) ---------- */
+const engine=new Worker('worker.js'),waiting=new Map();
+let jobs=0,voiceReady=false;
+engine.onmessage=({data:m})=>{
+  if(m.say!==undefined)return say(m.say);
+  const w=waiting.get(m.id);if(!w)return;waiting.delete(m.id);
+  if(m.error)w.no(Error(m.error));else w.ok(m.result);
+};
+engine.onerror=()=>{waiting.forEach(w=>w.no(Error('The voice engine stopped. Close and reopen the app.')));waiting.clear()};
+function make(request){
+  const id=++jobs,done=new Promise((ok,no)=>waiting.set(id,{ok,no}));
+  engine.postMessage({...request,id});
+  return{id,done};
 }
 
 /* ---------- saved books ---------- */
@@ -90,7 +28,7 @@ async function tx(mode,fn){const d=await database;return new Promise((ok,no)=>{c
 
 /* ---------- reading state ---------- */
 let book=null,ch=0,pos=0,playing=false,live=false,turn=0,epoch=0,sleepAt=0;
-let lists=new Map(),clips=new Map(),chain=Promise.resolve(),current=null;
+let lists=new Map(),clips=new Map(),current=null;
 
 // All sentences of one chapter, each tagged with its paragraph number.
 function list(c){
@@ -102,10 +40,11 @@ function after(c,i){
   for(let d=c+1;d<book.chapters.length;d++)if(list(d).length)return[d,0];
   return null;
 }
-const free=e=>e.job.then(v=>v&&URL.revokeObjectURL(v.url),()=>{});
+function free(e){
+  if(e.id)engine.postMessage({cancel:e.id});
+  e.job.then(v=>v&&URL.revokeObjectURL(v.url),()=>{});
+}
 function clearClips(){epoch++;clips.forEach(free);clips=new Map();current=null}
-// Let the screen and audio events run between sentences (timers are slowed when locked).
-const breathe=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});
 
 // A clip is a run of sentences, at least "target" seconds long, from sentence i. Longer clips
 // mean fewer file changes while the screen is locked. Pauses are silence inside the file.
@@ -114,39 +53,31 @@ function clip(c,i,target){
   let e=clips.get(key);
   if(e)return e;
   e={};clips.set(key,e);
-  const mine=epoch,voice=$('voice').value,gap=+$('gap').value;
-  const stale=()=>mine!==epoch||clips.get(key)!==e;
-  const job=chain.catch(()=>{}).then(async()=>{
-    if(stale())return null;
-    await load(voice);
-    const l=list(c),rate=config.audio.sample_rate,parts=[];
-    const spoken=k=>applyFixes(l[k].s.trim(),voice);
-    let k=i,seconds=0;
-    do{
-      if(target&&(k-i)%12===0)await phonemize(l.slice(k,k+12).map((_,j)=>spoken(k+j)));
-      const pcm=trim(await synthesize(spoken(k)),rate);
-      const endsPara=l[k+1]?.n!==l[k].n,stopMark=/[.!?。！？]["'”’)]*\s*$/.test(l[k].s);
-      const silence=(endsPara?.4:stopMark?.18:.06)*gap;
-      parts.push({pcm,silence});seconds+=pcm.length/rate+silence;k++;
-      await breathe();
-      if(stale())return null;
-    }while(k<l.length&&seconds<target);
-    const w=wav(parts,rate);
-    return e.value={url:URL.createObjectURL(w.blob),c,start:i,end:k,offsets:w.offsets,seconds:w.seconds};
+  const mine=epoch,voice=$('voice').value,gap=+$('gap').value,l=list(c);
+  const sentences=l.slice(i,target?i+60:i+1).map((x,j)=>{
+    const endsPara=l[i+j+1]?.n!==x.n,stopMark=/[.!?。！？]["'”’)]*\s*$/.test(x.s);
+    return{text:applyFixes(x.s.trim(),voice),silence:(endsPara?.4:stopMark?.18:.06)*gap};
   });
-  e.job=chain=job;
-  job.catch(()=>{if(clips.get(key)===e)clips.delete(key)});
+  const request=make({voice,sentences,target});
+  e.id=request.id;
+  e.job=request.done.then(r=>{
+    if(!r||mine!==epoch||clips.get(key)!==e)return null;
+    voiceReady=true;
+    if(r.seconds>5)$('genSpeed').textContent=`This voice on this phone: makes audio ${(r.seconds/r.took).toFixed(1)}× faster than normal speed.`;
+    return e.value={url:URL.createObjectURL(r.blob),c,start:i,end:i+r.offsets.length,offsets:r.offsets,seconds:r.seconds};
+  });
+  e.job.catch(()=>{if(clips.get(key)===e)clips.delete(key)});
   return e;
 }
 // Keep the next two clips ready while this one plays.
 async function prefetch(v){
   const keep=new Set([v.c+':'+v.start]);
-  let at=after(v.c,v.end-1),target=Math.min(30,Math.max(8,v.seconds*3));
+  let at=after(v.c,v.end-1),target=Math.min(30,Math.max(8,v.seconds*1.6));
   for(let n=0;n<2&&at;n++){
     keep.add(at.join(':'));
     const next=await clip(...at,target).job.catch(()=>null);
     if(!next||current!==v)return;
-    at=after(next.c,next.end-1);target=30;
+    at=after(next.c,next.end-1);target=Math.min(30,target*1.6);
   }
   for(const[key,e]of clips)if(!keep.has(key)){clips.delete(key);free(e)}
 }
@@ -217,8 +148,8 @@ async function start(){
 }
 // iPhone only allows sound that starts from a tap, so play a moment of silence right away.
 function tapStart(){
-  live=false;player.src=URL.createObjectURL(wav([{pcm:new Float32Array(0),silence:.1}],22050).blob);player.play().catch(()=>{});
-  say(loaded?'':'Loading voice…');start();
+  live=false;player.src=URL.createObjectURL(silentBlob);player.play().catch(()=>{});
+  say(voiceReady?'':'Loading voice…');start();
 }
 function jump(c,i){ch=c;pos=i;mark();if(playing)start();else tapStart()}
 function timeUp(){
@@ -262,6 +193,7 @@ function speed(){const r=+$('rate').value;$('rateLbl').textContent=r.toFixed(2)+
 const settings=()=>store.set('settings',{voice:$('voice').value,gap:$('gap').value,rate:$('rate').value});
 $('rate').oninput=()=>{speed();settings()};
 $('voice').onchange=$('gap').onchange=()=>{
+  voiceReady=false;$('genSpeed').textContent='';
   const v=$('voice').value;store.set(isVi(v)?'voice-vi':'voice-en',v);if(book)store.set('voice-'+book.id,v);
   settings();labels();clearClips();if(playing)start();else live=false};
 $('sleep').onchange=e=>sleepAt=+e.target.value?Date.now()+e.target.value*60000:0;
